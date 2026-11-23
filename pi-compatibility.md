@@ -17,54 +17,49 @@ The installed version comes only from the root dependency catalog, not a second 
 
 ## Last re-check
 
-Pi 1.5.2 was checked against the installed dist (1.5.0 → 1.5.1 → 1.5.2; every private symbol re-grepped,
-`agent-session.js`, `sdk.js`, `settings-defaults.js`, the extension loader/runner, `mcp-servers.js`, the
-MCP extension, `package-manager.js`, `model-resolver.js` and pi-ai's providers diffed). **One gate is
-met**: pi now clears a delivered image-only queued message itself (#8612), so the host's
-`stuckEmptyDeliveries` override is gone; the text-only queue API still needs the queued-image copy, whose
-entry below now stands alone. **Two adaptations were added**: the
-cache-warming default and the shutdown wait for credential writes (both below). Everything else stays,
-with this evidence:
+Pi 1.6.0 was checked against the installed 1.5.2 and 1.6.0 distributions. **No removal gate was met.**
+The 1.6.0 changes that matter to the host are:
 
-- The Anthropic SSE framing defect is unchanged upstream (`consumeLine` is byte-identical; #10390 still
-  open): the unpatched 1.5.1 dist fails all three "defects the patch fixes" cases. The message-threads
-  code moved the hunks by ~175 lines, so the patch was regenerated from a clean dist, not renamed.
-- MCP: pi moved the *entry* validator into `@earendil-works/pi-mcp` as public `validateMcpServerConfig`
-  (with `isMcpServerOverride`, `mcpNamespace`, `createMcpToolName`, `limitMcpContent`,
-  `normalizeMcpInputSchema`), but pi's own fields (`exposure`, `toolExposure`, `auth`), the file loader
-  and the writers remain private in `core/mcp-servers.js` / `extensions/mcp/config.js`; the loader parity
-  fixture passes unchanged. `/mcp` status and sign-in wording did not change; sign-in moved onto pi-mcp's
-  `startMcpSignIn` / `completeMcpSignIn` behind the same `openUrl` seam. `AgentSession.dispose()` still
-  emits no shutdown; `AgentSession.reload()` now throws while streaming or compacting, which the host's
-  reload gate already refuses earlier. Codemode is still unpackaged; raw `structuredContent` is still
-  ephemeral.
-- `_isActivatedOnRegistration`, the provider-registration queues with `extensionPath`,
-  `getAllRegisteredTools`, the `sk-ant-oat` predicate, `getPackageIdentity`, `clearExtensionCache`,
-  `defaultModelPerProvider`, `"pi-virtual"`, `formatSkillsForPrompt`, `findCutPoint` / `generateSummary`
-  and the single-`appendFileSync` session append are all still private and unchanged in shape.
-  `isOfflineModeEnabled` is now exported from `core/package-manager.js` but not from the package root, so
-  the port stays. `defaultModelPerProvider` moved 17 providers (Anthropic/Bedrock → Claude Opus 5.5,
-  Azure → GPT-6.1 Sol, Google/Vertex → Gemini 4 Argon, …) and added `qwen-token-plan-individual-cn`; the
-  mirror follows. The Jiti loader now imports extensions by `realpath`; the bundled seams are unaffected,
-  only `check:seams`' allowlist text changed with pi's rewritten opaque imports.
-- `PackageManager` progress gains a `result` event the host does not consume; `GrepOperations.readFile`
-  is deprecated and `ReadOperations.createReadStream` added — the host has no custom operations.
-  OpenAI-compatible requests omit `tools: []` (vLLM/LiteLLM 400s); `compat.requiresToolsWithToolHistory`
-  is the opt-back-in for old LiteLLM→Anthropic proxies. Anthropic message threads are on by default for
-  `anthropic` on api.anthropic.com, keyed by pi's session id and cleaned in `dispose()`; host `context` /
-  `before_agent_start` handlers only cause pi's full-request fallback.
-- 1.5.2 on top of 1.5.1 touches no SDK surface the host uses: pi-ai bumps the Claude Code version it
-  reports for Anthropic OAuth, the interactive mode offers Continue / Fork / Cancel for a session whose cwd
-  is gone, and `/import` of such a session no longer leaves a stray copy. The SSE patch applies at the same
-  offsets. 1.5.2 adds four catalogue entries (`radius/claude-fable-5-2`, `meta/muse-ember-1.0`,
-  `opencode/minimax-m3.1-flash-free`, `openrouter/nex-agi/nex-n2.6`) on top of the 1.5.1 delta below.
-- The bundled chat catalogue changes from 1,592 to 1,639 provider/model pairs in 1.5.1: 66 added (Claude Fable 5.2
-  on Anthropic, Bedrock, OpenRouter, Vercel and OpenCode; Kimi K3.1 Pro; Gemini 4 Argon, GPT-6.1 Terra and
-  Mistral Large 4 on Radius; the `qwen-token-plan-individual-cn` provider) and 19 removed (older
-  OpenRouter MiniMax/Mercury/Llama aliases, Fireworks `gpt-oss-120b`, Vercel Gemini batch aliases). The
-  default `anthropic` model is now `claude-opus-5-5`. Release notes must say both and advise users to
-  check their default and restored-chat model; unavailable models follow the existing selection rules in
-  [[submodule-server-agent]], and the host still does not surface Pi's `modelFallbackMessage`.
+- Pi-ai still fails all three unpatched Anthropic SSE framing regressions (#10390). The patch was
+  regenerated from the clean 1.6.0 dist and all six framing tests pass with it. The Anthropic
+  server-side fallback field and beta are still gated by a nonempty `allowedFallbackModels`.
+  Message threads now default on for other provider IDs as well when using the Anthropic endpoint.
+- `bindExtensions({})` now opts an SDK session into restart on reload. ThinkRail already binds
+  extensions and still needs its ordered cleanup and admission gate: `dispose()` does not dispatch
+  shutdown, and `reload()` still awaits extension handlers sequentially. Pi tightened how
+  deactivating restored tools drops still-pending tools without distinguishing ThinkRail's withheld
+  registry tools from recorded removals. The registration predicate, first-registration tool
+  precedence and provider queues (including their `extensionPath`) still match the host assumptions.
+- MCP's only new public helper is `mcpServerSummary`, for discovery text. The config file loader and
+  writers are still private, and status/sign-in wording, `openUrl`, and the ephemeral raw
+  `structuredContent` are unchanged. Codemode still has no host worker/WASM packaging.
+- Package command output handling changed, but the loader still resolves without an `onMissing`
+  policy and the package APIs still do not replace the host's identity, path, offline, trust-before-
+  persist, or cache handling. `getPackageIdentity`, `getResourcePathKey`, `resolvePath`,
+  `isOfflineModeEnabled`, and `clearExtensionCache` still have no suitable root exports.
+  `SettingsManager`, the SDK's cache-warming getter and its `idle` default, the services registration
+  loop, and the bundled import seams are unchanged. Credential-write settlement is still per runtime.
+- Queue getters still return text and no per-message handle. The private virtual branch walk, the
+  per-entry context projection, the usage totals loop, and single-write session append still lack
+  suitable public replacements; the session reader change is limited to cancellation in metadata
+  discovery. The skill formatter and compaction implementation are unchanged (no skill budget,
+  skill-body carryover, retained tool-batch cap, or summary-input budget). The headless theme, trust
+  discovery, prompt-template parsing, and Anthropic subscription warning gates also remain unmet.
+- Pi's new runtime diagnostics drain is on `AgentSessionRuntime`; ThinkRail uses
+  `createAgentSession` and preserves its restored-model behavior. OpenAI still filters only
+  classifiers in its provider implementation, so the ChatGPT and proxy catalog narrowing stay.
+- The bundled chat catalog goes from 1,643 to 1,698 provider/model pairs (103 added, 48 removed).
+  GPT-6.2 Sol and Astra are available on OpenAI, Azure, and OpenAI Codex; only those three provider
+  defaults changed to Sol, and neither new model offers thinking level `off`. Removed entries include
+  older aliases on NVIDIA, OpenCode, OpenRouter and Vercel, and Qwen Token Plan Team's
+  `deepseek-v3.2` and `deepseek-v4-flash`. Release notes should advise users to check explicit
+  defaults and restored chats that used a removed model. Qwen's new plan-specific credential
+  variables are covered by the live test runner's environment denylist.
+- Extension `render()` now returns `readonly string[]` and containers can reuse the same array.
+  ThinkRail's terminal renderers do not mutate another component's output; two test consumers
+  needed readonly inputs. Pi's built-in `find` now anchors globs containing a slash at the search
+  directory (`**/src/*.ts` keeps a recursive match); ThinkRail does not implement its own glob rules.
+
 
 ## Upgrade contract
 
@@ -213,7 +208,7 @@ restart and toggle-reload regressions on upgrades.
   carries no target version; pi skips pinned npm versions in update checks; pi classifies `git@host:…`
   and `github:…` sources as local paths.
 - **Anthropic SSE framing patch** — [[submodule-server-agent]] (Provider stream framing),
-  `patches/@earendil-works%2Fpi-ai@1.5.2.patch` on `dist/api/anthropic-messages.js`. Unpatched, two
+  `patches/@earendil-works%2Fpi-ai@1.6.0.patch` on `dist/api/anthropic-messages.js`. Unpatched, two
   streams fail with the non-retryable "Could not parse Anthropic SSE event": a valid CRLF stream whose
   `\r\n` is split across network chunks, and a stream cut off mid-event. Patched, the first succeeds and
   the second ends with a retryable truncation error such as "stream ended before message_stop".
