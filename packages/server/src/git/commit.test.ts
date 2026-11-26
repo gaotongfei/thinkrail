@@ -437,19 +437,22 @@ posix("failed porcelain reads throw instead of reporting clean", async () => {
 	await expect(gitCommitPreview("w1")).rejects.toThrow("fixture status failed");
 });
 
-posix("unreadable new files fail the whole preview and preserve index", async () => {
-	seed();
-	put("unreadable.txt", "cannot read\n");
-	const path = join(repo, "unreadable.txt");
-	const saved = index();
-	chmodSync(path, 0);
-	try {
-		await expect(gitCommitPreview("w1")).rejects.toThrow();
-		expect(index()).toEqual(saved);
-	} finally {
-		chmodSync(path, 0o644);
-	}
-});
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+	"unreadable new files fail the whole preview and preserve index",
+	async () => {
+		seed();
+		put("unreadable.txt", "cannot read\n");
+		const path = join(repo, "unreadable.txt");
+		const saved = index();
+		chmodSync(path, 0);
+		try {
+			await expect(gitCommitPreview("w1")).rejects.toThrow();
+			expect(index()).toEqual(saved);
+		} finally {
+			chmodSync(path, 0o644);
+		}
+	},
+);
 
 posix("a landed commit is returned even when Git subsequently reports failure", async () => {
 	seed();
