@@ -221,6 +221,8 @@ usually wants the path. The desktop's clipboard read and the web's decision to c
 
 ## Contents
 
+Manual commit controls are gated by `GIT_COMMIT_PROTOCOL_VERSION` (v133): `git.commitStatus` reads `GitCommitStatus` (the live branch and porcelain-based uncommitted files), not a selected diff scope; `git.commitPreview` returns `GitCommitPreview`, adding an opaque fingerprint binding branch, HEAD, staging and worktree content to the reviewed change set; `git.commit` accepts that fingerprint and an explicit message, and returns the landed sha. `COMMIT_PREVIEW_CHANGED` means re-read and review before retrying, never commit a changed snapshot silently. A clean status is independent of whether commits have been pushed.
+
 - **piProtocol.ts** — `import type` re-exports from the pi package roots (type-only → erased at build):
   - `@earendil-works/pi-ai`: `Model`, `Message`, `UserMessage`, `AssistantMessage`,
     `ToolResultMessage`, `TextContent`, `ThinkingContent`, `ImageContent`, `ToolCall`,

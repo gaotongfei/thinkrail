@@ -19,6 +19,8 @@ import type {
 	ExtensionQueryParams,
 	FileNode,
 	GitCommit,
+	GitCommitPreview,
+	GitCommitStatus,
 	GitDiffScope,
 	GithubAuthStatus,
 	GitStatus,
@@ -147,7 +149,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never }
 	| { workspaceId?: never; projectId?: never };
 
-export const PROTOCOL_VERSION = 132;
+export const PROTOCOL_VERSION = 133;
+export const GIT_COMMIT_PROTOCOL_VERSION = 133;
 export const EXTENSION_BROWSE_PROTOCOL_VERSION = 132;
 export const INSTALLED_EXTENSIONS_PROTOCOL_VERSION = 131;
 export const EXTENSION_QUERY_PROTOCOL_VERSION = 130;
@@ -487,6 +490,9 @@ export const WS_METHODS = {
 	todoStartReview: "todo.startReview",
 	todoReviewAll: "todo.reviewAll",
 	todoGenerateSummary: "todo.generateSummary",
+	gitCommitStatus: "git.commitStatus",
+	gitCommitPreview: "git.commitPreview",
+	gitCommit: "git.commit",
 	gitStatus: "git.status",
 	gitDiffFile: "git.diffFile",
 	gitListCommits: "git.listCommits",
@@ -1238,6 +1244,12 @@ export interface WsMethodMap {
 		params: { workspaceId: string; sessionId: string };
 		result: { summary: string | null };
 	};
+	"git.commitStatus": { params: { workspaceId: string }; result: GitCommitStatus };
+	"git.commitPreview": { params: { workspaceId: string }; result: GitCommitPreview };
+	"git.commit": {
+		params: { workspaceId: string; fingerprint: string; message: string };
+		result: { sha: string };
+	};
 	"git.status": { params: { workspaceId: string; scope?: GitDiffScope }; result: GitStatus };
 	"git.diffFile": {
 		params: { workspaceId: string; path: string; scope?: GitDiffScope };
@@ -1662,6 +1674,7 @@ export type WsClientMessage = WsRequest | WsAck | WsResume;
 export const WS_MAX_FRAME_BYTES = 16 * 1024 * 1024;
 
 export type WsErrorCode =
+	| "COMMIT_PREVIEW_CHANGED"
 	| "UNKNOWN_COMMIT"
 	| "PUSH_AUTH_FAILED"
 	| "NOT_GIT"

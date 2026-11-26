@@ -16,6 +16,8 @@ import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/prov
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import type {
 	AppConfig,
+	GitCommitPreview,
+	GitCommitStatus,
 	Project,
 	SubagentCatalogEntry,
 	Template,
@@ -56,7 +58,7 @@ import { defaultSessionDirFor, writeFixtureSession } from "../history/testFixtur
 import { addComment, getReviewSnapshot } from "../reviews";
 import { getConfig, resetConfigCache, setSettingsPublisher, updateConfig } from "../settings";
 import { listTerminals } from "../terminal";
-import { todoReviewRecord } from "../todos";
+import { enqueueTodoMutation, todoReviewRecord } from "../todos";
 import { setTrashImplementationForTests } from "../trash";
 import { setWatchPublisher, stopAllWatches } from "../watch";
 import {
@@ -172,6 +174,93 @@ afterEach(() => {
 test("every contract method has a registered handler", () => {
 	const unregistered = Object.values(WS_METHODS).filter((m) => requestMethodDiagnostic(m) !== m);
 	expect(unregistered).toEqual([]);
+});
+
+test("manual commits wait for TODO mutations and refresh uncommitted readers", async () => {
+	writeFileSync(
+		join(dataDir, "workspaces.json"),
+		JSON.stringify([
+			{
+				id: "w1",
+				projectId: "p1",
+				name: "Default",
+				worktreePath: repo,
+				branch: "main",
+				baseBranch: "main",
+				createdAt: 1,
+			},
+		]),
+	);
+	writeFileSync(join(repo, "manual.txt"), "manual change\n");
+	const preview = (await handleRequest(
+		"git.commitPreview",
+		{ workspaceId: "w1" },
+		CTX,
+	)) as GitCommitPreview;
+	expect(preview.changes).toEqual([{ path: "manual.txt", status: "untracked" }]);
+	const frames: WorkspaceFsChangedPayload[] = [];
+	setWatchPublisher((frame) => frames.push(frame));
+	let release!: () => void;
+	const held = enqueueTodoMutation(
+		"w1",
+		() =>
+			new Promise<void>((resolve) => {
+				release = resolve;
+			}),
+	);
+	const before = gitText(repo, "rev-parse", "HEAD");
+	const commit = handleRequest(
+		"git.commit",
+		{ workspaceId: "w1", fingerprint: preview.fingerprint, message: "feat: commit manually" },
+		CTX,
+	);
+	await Promise.resolve();
+	expect(gitText(repo, "rev-parse", "HEAD")).toBe(before);
+	release();
+	await held;
+	const result = (await commit) as { sha: string };
+	expect(result.sha).toBe(gitText(repo, "rev-parse", "HEAD"));
+	expect(gitText(repo, "log", "-1", "--format=%s")).toBe("feat: commit manually");
+	const status = (await handleRequest(
+		"git.commitStatus",
+		{ workspaceId: "w1" },
+		CTX,
+	)) as GitCommitStatus;
+	expect(status.changes).toEqual([]);
+	expect(frames.some((frame) => frame.workspaceId === "w1" && frame.paths.length === 0)).toBe(true);
+});
+
+test("a manual commit refuses changes made after preview without losing them", async () => {
+	writeFileSync(
+		join(dataDir, "workspaces.json"),
+		JSON.stringify([
+			{
+				id: "w1",
+				projectId: "p1",
+				name: "Default",
+				worktreePath: repo,
+				branch: "main",
+				baseBranch: "main",
+				createdAt: 1,
+			},
+		]),
+	);
+	writeFileSync(join(repo, "manual.txt"), "reviewed\n");
+	const preview = (await handleRequest(
+		"git.commitPreview",
+		{ workspaceId: "w1" },
+		CTX,
+	)) as GitCommitPreview;
+	writeFileSync(join(repo, "manual.txt"), "not reviewed\n");
+	await expect(
+		handleRequest(
+			"git.commit",
+			{ workspaceId: "w1", fingerprint: preview.fingerprint, message: "feat: commit manually" },
+			CTX,
+		),
+	).rejects.toMatchObject({ code: "COMMIT_PREVIEW_CHANGED" });
+	expect(gitText(repo, "log", "-1", "--format=%s")).toBe("init");
+	expect(readFileSync(join(repo, "manual.txt"), "utf8")).toBe("not reviewed\n");
 });
 
 test("file mutation handlers invalidate watcher-ignored paths after success", async () => {

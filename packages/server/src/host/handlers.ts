@@ -148,6 +148,9 @@ import {
 	commitsAheadOf,
 	countPushDivergence,
 	countPushTargetDivergence,
+	gitCommitAll,
+	gitCommitPreview,
+	gitCommitStatus,
 	gitDiffFile,
 	gitStatus,
 	ignoredPaths,
@@ -231,6 +234,7 @@ import {
 	addTodo,
 	approveTodoReview,
 	countOpenTodos,
+	enqueueTodoMutation,
 	generateTodoSummary,
 	listTodos,
 	removeSessionTodoWindows,
@@ -1176,6 +1180,21 @@ const handlers: WsHandlers = {
 			throw error;
 		}
 	},
+	"git.commitStatus": (p) => {
+		void ensureWatch(p.workspaceId);
+		return gitCommitStatus(p.workspaceId);
+	},
+	"git.commitPreview": (p) => {
+		void ensureWatch(p.workspaceId);
+		return gitCommitPreview(p.workspaceId);
+	},
+	"git.commit": (p) => {
+		void ensureWatch(p.workspaceId);
+		recordWorkspaceActivity(p.workspaceId);
+		return enqueueTodoMutation(p.workspaceId, () => gitCommitAll(p)).finally(() =>
+			notifyWorkspacePathsChanged(p.workspaceId, []),
+		);
+	},
 	"git.status": (p) => {
 		void ensureWatch(p.workspaceId);
 		return gitStatus(p.workspaceId, p.scope);
@@ -1840,6 +1859,9 @@ export function openReviewForClient(
 
 /** Git- and review-backed methods keyed by a workspace: a chat without a project is refused at the door, before any git work. */
 const REPOSITORY_ONLY_METHODS: ReadonlySet<WsMethodName> = new Set<WsMethodName>([
+	"git.commitStatus",
+	"git.commitPreview",
+	"git.commit",
 	"git.status",
 	"git.diffFile",
 	"git.listCommits",

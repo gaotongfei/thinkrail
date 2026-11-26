@@ -1111,6 +1111,12 @@ export interface GitStatus {
 	changes: GitFileChange[];
 }
 
+export type GitCommitStatus = GitStatus;
+
+export interface GitCommitPreview extends GitCommitStatus {
+	fingerprint: string;
+}
+
 export type GitDiffScope =
 	| { kind: "branch" }
 	| { kind: "uncommitted" }

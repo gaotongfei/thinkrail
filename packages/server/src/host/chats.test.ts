@@ -300,6 +300,9 @@ test("a chat is created with its folder, record and one session, listed without 
 			{ workspaceId: workspace.id, sessionId: created.sessionId, id: "t1", feedback: "x" },
 		],
 		["spec.graph", { workspaceId: workspace.id }],
+		["git.commitStatus", { workspaceId: workspace.id }],
+		["git.commitPreview", { workspaceId: workspace.id }],
+		["git.commit", { workspaceId: workspace.id, fingerprint: "x", message: "test" }],
 	] as const) {
 		await expect(handleRequest(method, params, CTX)).rejects.toMatchObject({
 			code: "CHAT_WORKSPACE",

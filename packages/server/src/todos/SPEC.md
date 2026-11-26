@@ -50,7 +50,7 @@ window in production — missing means capture failed, so later completion degra
 path-list fallback rather than excluding work from a late baseline. The
 whole path is best-effort and never throws into the event stream. The same chain serializes **every host
 plan/sidecar writer** — the UI's `todo.add` / `todo.update` and `session.delete`'s window removal
-enqueue behind any in-flight reconcile (`enqueueTodoMutation`) — a reconcile reads plan + baselines,
+enqueue behind any in-flight reconcile (`enqueueTodoMutation`, exported through the barrel for the host’s manual Git commit path too) — a reconcile reads plan + baselines,
 awaits git, and ends with a whole-map baseline write; an unqueued write landing inside that window
 would be resurrected by the stale pass. Agent-side
 `todo_*` plan writes can't be queued (they happen inside pi), so a reconcile fingerprints both the plan

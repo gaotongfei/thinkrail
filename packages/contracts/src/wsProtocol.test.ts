@@ -44,6 +44,7 @@ import {
 	FEEDBACK_SURVEY_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
 	FS_MUTATIONS_PROTOCOL_VERSION,
+	GIT_COMMIT_PROTOCOL_VERSION,
 	GITHUB_STAR_PROTOCOL_VERSION,
 	HOST_ENVIRONMENT_PROTOCOL_VERSION,
 	HOST_UPDATE_RUN_PROTOCOL_VERSION,
@@ -389,8 +390,16 @@ test("host search and its previews are pinned to v106", () => {
 	expect(WS_METHODS.searchPreview).toBe("search.preview");
 });
 
+test("manual commit controls are pinned to v133", () => {
+	expect(PROTOCOL_VERSION).toBe(133);
+	expect(GIT_COMMIT_PROTOCOL_VERSION).toBe(133);
+	expect(WS_METHODS.gitCommitStatus).toBe("git.commitStatus");
+	expect(WS_METHODS.gitCommitPreview).toBe("git.commitPreview");
+	expect(WS_METHODS.gitCommit).toBe("git.commit");
+});
+
 test("the community catalog is pinned to v132", () => {
-	expect(PROTOCOL_VERSION).toBe(132);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(EXTENSION_BROWSE_PROTOCOL_VERSION);
 	expect(EXTENSION_BROWSE_PROTOCOL_VERSION).toBe(132);
 	expect(WS_METHODS.extensionsBrowse).toBe("extensions.browse");
 });

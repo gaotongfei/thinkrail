@@ -1072,6 +1072,8 @@ enabled/confirmed choice before entering analytics attribution.
   Per-row backfill/review failures are logged and detached list/timer passes always catch their terminal
   rejection; lifecycle maintenance may degrade, but can never become an unhandled host-fatal promise.
 
+Manual commits (`GIT_COMMIT_PROTOCOL_VERSION`, v133) compose `git.commitStatus`, `git.commitPreview`, and `git.commit` over the git module. These doors reject projectless chats before Git work and arm the workspace watcher. `git.commit` records activity and runs through `todos.enqueueTodoMutation`, the same per-workspace chain as automatic plan commits; settlement nudges file readers even on failure because a hook can have changed files. Normal repository hooks and signing remain Git’s responsibility. A stale preview is `COMMIT_PREVIEW_CHANGED`, never an implicit refresh-and-commit.
+
 ## Get right
 
 - Every registered WS command is debug-traced by **method name only** (`ws <method>` / `ws <method>

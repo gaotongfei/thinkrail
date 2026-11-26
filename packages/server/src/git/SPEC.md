@@ -13,7 +13,8 @@ tags: [public-surface-checked]
 Git plumbing: the low-level `git` runner (sync + async) plus a worktree's changed files and diffs over a
 **diff scope**, that scope's single definition (the range resolver), a project repo's branch list for the
 branch pickers, the workspace branch's own commit list, and a background prefetch that warms a remote base
-ref off the workspace-create critical path.
+ref off the workspace-create critical path. It also owns explicit user-requested commit-all plumbing,
+separate from the TODO feature's best-effort exact-path commits.
 
 ## Boundary
 
@@ -320,6 +321,35 @@ ref off the workspace-create critical path.
   object name these reads form uses `/`. Git reads a Windows `\` there as part of the name and reports the
   file absent, so on win32 the path's `\` becomes `/`; on POSIX a backslash is a legal file-name character
   and is kept (architecture Decision 22);
+  **Manual commits (`commit.ts`):** `gitCommitStatus(workspaceId)` → `GitCommitStatus` uses NUL-delimited
+  porcelain status, not the review diff range: staged/index-only changes and staged/worktree reversals
+  remain dirty. It reports the live branch (unborn included, detached = `HEAD`), and a failed read throws.
+  `gitCommitPreview(workspaceId)` → `GitCommitPreview` snapshots all tracked edits/deletions and
+  nonignored new files through a scratch index; the real index, HEAD and reflog remain untouched.
+  Its opaque SHA-256 fingerprint covers branch/HEAD, the real index bytes (never exposed), porcelain
+  status and the content-addressed worktree tree. Scratch staging is strict: unreadable files fail the
+  entire preview; conflicts refuse rather than producing a partial commit. Rebuilt scratch-index stat
+  entries force content reads rather than trusting unchanged size/mtime, retaining forced-ignored
+  intent-to-add paths. Indexes with skip-worktree (including sparse checkouts) or assume-unchanged entries
+  refuse preview safely rather than turning omitted paths into deletions or committing hidden edits.
+  `gitCommitMessageInput(workspaceId, fingerprint)` → `{ branch, diff, subjects, files }` verifies that
+  fingerprint and describes that worktree snapshot against HEAD (empty tree for a first commit), with
+  textual new-file content, a diff capped at 24,000 characters and at most ten recent subjects for style.
+  `gitCommitAll({ workspaceId, fingerprint, message })` → `{ sha }` rechecks the preview before writing,
+  then stages everything with literal path handling and verifies branch/HEAD plus the staged tree
+  before committing. A stale preview throws `CodedError("COMMIT_PREVIEW_CHANGED")`. Messages must be
+  nonblank, valid Unicode without NUL or control characters other than tab/CR/LF, and at most 16,000
+  UTF-8 bytes; multiline messages are passed intact. No allow-empty, identity override, signing override,
+  hook bypass or push: normal Git hooks, configured signing and the user's identity apply. Hook-bearing
+  writes are async and use `INDEX_WRITE_TIMEOUT_MS` (infinite on Windows). The host serializes this with
+  the existing TODO mutation queue; this module adds no lock owner. On failure the original index is
+  restored byte-for-byte only when branch/HEAD are unchanged and no differing external index writer is
+  observed; restoration itself uses Git's index lock protocol. Hooks that change the index on failure
+  leave that state intact rather than overwriting an unowned write. A landed direct-child commit with
+  the expected tree is returned even if Git subsequently reports failure, without resetting its index.
+  External Git writers are not serialized by the host: preflight/post-add checks detect observed races,
+  but cannot make the final check→Git commit interval atomic with terminal commands or hook mutations;
+  normal hooks may intentionally modify the staged commit. Diagnostics are surfaced, never `null`.
   **`gitCommitPaths(workspaceId, message, paths)`** → `{ sha } | null` — commit **exactly `paths`** as one
   commit for the TODO change-set feature (see [[submodule-server-todos]]): stage them (`git add -A --
   <paths>`, so a deletion stages as one), then `git commit --no-verify -- <paths>` (the host's commit must
@@ -349,8 +379,7 @@ ref off the workspace-create critical path.
   that as "fall back to path-list artifacts". A **timeout throws `GIT_TIMEOUT`** instead (after restoring
   the index when HEAD is unchanged), and the caller's reconcile catch keeps its baselines so the next
   settle retries or adopts a commit that landed. The exception is a commit that timed out after HEAD moved
-  to a commit that is not ours: it returns `null` with the index kept, like any other failure there. It is
-  the one git primitive that **writes** the user's branch; the caller serializes it per workspace.
+  to a commit that is not ours: it returns `null` with the index kept, like any other failure there. Like manual commit-all it **writes** the user's branch; the caller serializes both per workspace.
   **`gitHeadSha(workspaceId)`** → `string | null` — `rev-parse HEAD` (`null` on an unborn HEAD), recorded
   into the todos baseline sidecar at `in_progress`. **`headShaAt(repoPath, opts?)`** is the same read for a caller
   that already holds the workspace record, so it never re-resolves an id another writer may have removed;
@@ -391,7 +420,8 @@ ref off the workspace-create critical path.
   `readBlobAt`, `readBlobBytesAt`, `readBlobBytesAtAsync`, `readBlobStreamAtAsync`, `readBlobSizeAtAsync`,
   `readPathModeAtAsync`, `readCommitSubject`, `commitsAheadOf`, `originUrls`, `countPushTargetDivergence`,
   `PushTargetStatus`,
-  `gitCommitPaths`, `gitHeadSha`, `headShaAt`, `headBranchAt`, `listCommits`,
+  `gitCommitPaths`, `gitCommitStatus`, `gitCommitPreview`, `gitCommitAll`, `gitCommitMessageInput`,
+  `gitHeadSha`, `headShaAt`, `headBranchAt`, `listCommits`,
   `listCommitsSince`,
   `resolveDiffRange`, `changedFileArgs`, `diffBaseRef`, `resolveCommitOid`, `DiffRange`, `isSafeRef`,
   `assertSafeRef`, `listBranches`, `resolveDefaultBranch`, `tryCurrentBranch`, `currentBranch`,
@@ -407,7 +437,9 @@ ref off the workspace-create critical path.
 
 ## Get right
 
-- **A scope is defined once.** Any new read that has to know what "the diff" is goes through
+- **Manual commit status is not a review diff scope.** Its porcelain status and worktree snapshot describe
+  the next explicit commit, including staged/index-only dirt that a net HEAD diff would erase.
+- **A scope is defined once.** Any new review read that has to know what "the diff" is goes through
   `resolveDiffRange` — never its own `git diff <base>` line — and any read of the base ref goes through
   `diffBaseRef`, so `diffBase ?? baseBranch` exists in exactly one place in the codebase.
 - **A commit scope validates that the commit *exists*, not that it is still reachable** from the branch. A
